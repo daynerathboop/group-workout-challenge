@@ -33,8 +33,7 @@ button.wide{display:block;width:100%;margin-top:10px}button.main.wide{min-height
 button.link{background:none;padding:8px 0;text-decoration:underline;text-underline-offset:3px;font-weight:500;font-size:14px}
 button:focus-visible,input:focus-visible,textarea:focus-visible,summary:focus-visible{outline:3px solid var(--redtext);outline-offset:2px}
 .tr:focus-visible,.opt:focus-visible,.person:focus-visible{outline-offset:-3px}
-input,textarea{width:100%;min-height:44px;border:0;border-radius:4px;background:var(--field);padding:10px;font-size:16px}
-textarea{display:block;margin-top:12px;resize:vertical}
+input{width:100%;min-height:44px;border:0;border-radius:4px;background:var(--field);padding:10px;font-size:16px}
 ::placeholder{color:var(--dim);opacity:1}
 .row{display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-top:8px}.grow{flex:1;min-width:0}
 /* Square boxes: the one mark used for every day, everywhere. */
@@ -53,8 +52,8 @@ i.sick{background:none!important;box-shadow:inset 0 0 0 1.2px var(--outline)}i.o
 .th{font:500 13px/1 var(--sc);color:var(--dim);padding-block:8px;border-bottom:1px solid var(--line)}
 .tr{background:none;border-radius:0;border-bottom:1px solid var(--line);min-height:46px;font-weight:500;font-size:16px}
 .tr:last-child{border-bottom:0}.tr b{font:600 16px/1.1 var(--sc)}
-.log .th,.log .tr{grid-template-columns:52px minmax(0,1fr) 44px}.log .th>:last-child{text-align:right}.log .bx{justify-self:end}.log .bx:not(.big){margin-right:8px}
-.log .now{min-height:62px}.log+.pad{padding-top:12px}.log+.after{border-top:1px solid var(--line)}
+.log .tr{grid-template-columns:52px minmax(0,1fr) 44px}.log .bx{justify-self:end}.log .bx:not(.big){margin-right:8px}
+.log{border-top:1px solid var(--line)}.log .now{min-height:62px}.log+.pad{padding-top:12px}.log+.after{border-top:1px solid var(--line)}
 .after img{width:100%;max-height:320px;object-fit:cover;border-radius:4px;margin:10px 0 0}
 .group .th,.group .tr{grid-template-columns:minmax(0,1fr) 42px 38px 44px 92px;gap:4px}
 .group .th>:nth-child(n+2):nth-child(-n+4),.group .tr>b{text-align:center}.group .th>:last-child{text-align:right}

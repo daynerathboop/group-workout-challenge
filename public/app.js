@@ -8,7 +8,7 @@ const WORD = { done: 'Done', late: 'Late', sick: 'Sick day', missed: 'Missed', o
 let S = null, me = Number(store.get('me')) || null, tab = 'today', busy = false;
 let justDone = false, replying = null, shown = 30;
 
-// Builds elements. Text always goes in as text, so names and notes can't inject markup.
+// Builds elements. Text always goes in as text, so names and posts can't inject markup.
 function h(tag, props, ...kids) {
   const [name, ...cls] = tag.split('.');
   const el = document.createElement(name || 'div');
@@ -137,18 +137,14 @@ function daySheet(p, day) {
   const save = async (body, said) => { if (await act(body, said)) daySheet(person(p.id), day); };
   const needs = S.needsPoll.some((n) => n.person === p.id && n.day === day);
   const same = l?.status === 'sick' ? 'sick' : 'done';
-  const note = own && l && h('textarea', { rows: 2, maxLength: 280, placeholder: 'What did you do?', 'aria-label': 'What did you do?' });
-  if (note) note.value = l.note ?? '';
   const canSick = st !== 'sick' && (day >= plus(today, -1) || before || st === 'done');
   sheet(
     h('.hd', null, h('h1', null, `Day ${dayNo(day)}`), h('span.tag.' + st, null, WORD[st])),
     h('p.dim', null, `${called(p)} · ${nice(day, true)}`),
     l?.photo && img(l.photo, `${p.name}'s workout photo`),
-    !own && l?.note && h('p.line', null, l.note),
-    note && [note, h('.row', null,
-      h('button', { on: () => save({ action: 'log', day, status: same, note: note.value }, 'Saved') }, 'Save'),
+    own && l && h('.row', null,
       h('button', { on: async () => save({ action: 'log', day, status: same, photo: await pickPhoto() }, 'Photo added') }, l.photo ? 'Change photo' : 'Add photo'),
-      l.photo && h('button', { on: () => save({ action: 'log', day, status: same, removePhoto: true }, 'Photo removed') }, 'Remove photo'))],
+      l.photo && h('button', { on: () => save({ action: 'log', day, status: same, removePhoto: true }, 'Photo removed') }, 'Remove photo')),
     own && inRange(day) && day <= today && [
       h('.row', null,
         !['done', 'late'].includes(st) && h('button.main', { on: () => save({ action: 'log', day, status: 'done' }, 'Logged') }, past && !before ? 'I did it (saves as late)' : 'Log it'),
@@ -170,8 +166,8 @@ function personSheet(p) {
 }
 function groupDaySheet(day) {
   sheet(h('h1', null, `Day ${dayNo(day)}`), h('p.dim', null, nice(day, true)),
-    h('ul.list', null, S.people.map((p) => { const st = status(p, day), l = logOf(p.id, day); return h('li', null, h('button.person', { on: () => daySheet(p, day) },
-      h('span.grow', null, called(p), l?.note && h('small', null, l.note)), h('span.dim.small', null, WORD[st]), box(st))); })));
+    h('ul.list', null, S.people.map((p) => { const st = status(p, day); return h('li', null, h('button.person', { on: () => daySheet(p, day) },
+      h('span.grow', null, called(p)), h('span.dim.small', null, WORD[st]), box(st))); })));
 }
 const key = () => h('.key', null, ['done', 'late', 'missed', 'sick', 'open'].map((s) => h('span', null, h('i.' + s), s === 'sick' ? 'Sick' : s === 'open' ? 'Today, not logged' : WORD[s])));
 const startPoll = async (id, day) => {
@@ -219,29 +215,24 @@ async function withPhoto(send) { const photo = await pickPhoto(); return send(ph
 
 function logCard(p) {
   const day = p.today, l = logOf(me, day), did = l && l.status !== 'sick';
-  const line = h('input', { maxLength: 280, placeholder: 'What did you do?', 'aria-label': 'What did you do?', enterKeyHint: 'done' });
-  line.dataset.keep = 'line' + day;
-  const said = () => ({ note: line.value });
   const past = [-2, -1].map((n) => plus(day, n)).filter((d) => d >= S.challenge.start);
   const short = (d) => new Date(d + 'T00:00Z').toLocaleDateString('en-US', { timeZone: 'UTC', weekday: 'short' }) + ' ' + +d.slice(8);
   return card('Your log', `${p.streak} day streak`, pad(strip(p)),
     h('.log', null,
-      h('.th', null, h('span', null, 'Day'), h('span', null, 'Workout'), h('span', null, 'Log')),
       past.map((d) => { const st = status(p, d); return h('button.tr', { on: () => daySheet(p, d), ariaLabel: `${nice(d, true)}: ${WORD[st]}` },
-        h('b.dim', null, short(d)), h('span.cut' + (st === 'missed' ? '.red' : ''), null, logOf(me, d)?.note || WORD[st]), box(st)); }),
-      l ? h('button.tr.now' + (justDone ? '.flash' : ''), { on: () => daySheet(p, day) }, h('b', null, short(day)), h('span.cut', null, l.note || WORD[l.status]), box(l.status, '.big' + (justDone ? '.pop' : '')))
-        : h('.tr.now', null, h('b', null, short(day)), line, h('button.bx.big.todo', { ariaLabel: 'Log today', on: () => logToday(said()) }))),
+        h('b.dim', null, short(d)), h('span.cut' + (st === 'missed' ? '.red' : ''), null, WORD[st]), box(st)); }),
+      l ? h('button.tr.now' + (justDone ? '.flash' : ''), { on: () => daySheet(p, day) }, h('b', null, short(day)), h('span.cut', null, WORD[l.status]), box(l.status, '.big' + (justDone ? '.pop' : '')))
+        : h('.tr.now', null, h('b', null, short(day)), h('span.dim', null, 'Not logged yet'), h('button.bx.big.todo', { ariaLabel: 'Log today', on: () => logToday() }))),
     l ? h('.pad.after', null,
         h('p', null, h('b', null, did ? `Logged ${clock(l.at)}.` : 'Sick day.'), h('span.dim', null, did ? (day < S.challenge.end ? ` ${plural(dayNo(S.challenge.end) - dayNo(day), 'day')} to go.` : ' That was the last one.') : ' Rest. Your streak is safe.')),
         l.photo && img(l.photo, 'Your workout photo'),
         h('.row', null,
           did && h('button.grow', { on: () => withPhoto((photo) => act({ action: 'log', day, status: 'done', photo }, 'Photo added')) }, l.photo ? 'New photo' : 'Add photo'),
-          h('button.grow', { on: () => daySheet(p, day) }, l.note ? 'Edit' : 'Add note'),
           h('button.grow', { on: () => act({ action: 'unlog', day }, 'Undone') }, 'Undo')))
-      : pad(h('button.main.wide', { on: () => logToday(said()) }, 'Log today'),
+      : pad(h('button.main.wide', { on: () => logToday() }, 'Log today'),
         h('.row', null,
-          h('button.grow', { on: () => withPhoto((photo) => logToday({ ...said(), photo })) }, 'Log with photo'),
-          h('button.grow', { on: () => act({ action: 'log', day, status: 'sick', ...said() }, 'Sick day logged') }, 'Sick day'))));
+          h('button.grow', { on: () => withPhoto((photo) => logToday({ photo })) }, 'Log with photo'),
+          h('button.grow', { on: () => act({ action: 'log', day, status: 'sick' }, 'Sick day logged') }, 'Sick day'))));
 }
 
 function today() {
@@ -335,7 +326,7 @@ function ago(at) {
 function feedItems() {
   const owes = (p, day) => { const x = pollOf(p, day), w = x?.options.find((o) => o.id === x.winner); return w?.text; };
   return [
-    ...S.logs.filter((l) => l.photo || l.note).map((l) => ({ key: `day:${l.p}:${l.day}`, p: l.p, at: l.at, tag: `${l.status === 'done' ? 'Day' : WORD[l.status] + ', day'} ${dayNo(l.day)}`, text: l.note, photo: l.photo, st: l.status })),
+    ...S.logs.filter((l) => l.photo).map((l) => ({ key: `day:${l.p}:${l.day}`, p: l.p, at: l.at, tag: `${l.status === 'done' ? 'Day' : WORD[l.status] + ', day'} ${dayNo(l.day)}`, photo: l.photo, st: l.status })),
     ...S.misses.map((m) => ({ key: `day:${m.p}:${m.day}`, p: m.p, at: m.at, st: 'missed', tag: `Missed day ${dayNo(m.day)}`, text: 'No reason given.', miss: m, owes: owes(m.p, m.day) })),
     ...S.posts.map((x) => ({ key: 'post:' + x.id, p: x.p, at: x.at, text: x.text, photo: x.photo, post: x.id })),
     ...S.polls.filter((x) => x.served).map((x) => ({ key: 'served:' + x.id, p: x.person, at: x.served, tag: 'Punishment done', text: x.options.find((o) => o.id === x.winner)?.text, photo: x.servedPhoto })),
@@ -373,7 +364,7 @@ function feed() {
     h('form.card.say', { submit: () => send() }, input, h('button', { type: 'button', on: () => withPhoto(send) }, 'Photo'), h('button.main', { type: 'submit' }, 'Post')),
     all.slice(0, shown).map(feedCard),
     all.length > shown && pad(h('button.wide', { on: () => { shown += 30; draw(); } }, 'Show older')),
-    !all.length && card(null, null, h('p.pad.dim', { style: 'padding-top:14px' }, 'Nothing here yet. Say what you did when you log a day, and it lands here.'))];
+    !all.length && card(null, null, h('p.pad.dim', { style: 'padding-top:14px' }, 'Nothing here yet. Workout photos, posts and missed days land here.'))];
 }
 
 function left(closes) {
