@@ -34,3 +34,12 @@ Use an empty local database, because the tests wipe it:
 npm install
 DATABASE_URL=postgres://localhost/workout_test node --test test/rules.test.mjs
 ```
+
+## Contributing
+
+- **Ideas and bugs:** open an issue.
+- **Code:** fork the repository, make your change, run the tests and open a pull request. The owner reviews every change before it goes in.
+
+Anything merged into `main` goes live within a minute or so. Pull requests don't get a test site, so check your change locally and add a screenshot if it changes how something looks.
+
+This repository is public. Keep names, photos, check-ins and the group's link out of code, issues and screenshots.
