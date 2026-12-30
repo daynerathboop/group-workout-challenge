@@ -1,0 +1,30 @@
+# Workout challenge
+
+A phone-friendly web app for a monthly group workout challenge. One tap logs the day, everyone sees everyone's progress, and the group votes on a punishment for late or missed days.
+
+- **Deadlines:** Each day ends at midnight in the time zone on that person's phone.
+- **Sign-in:** People pick a name. There's no password, so only share the link with your group.
+- **Polls:** They run for 48 hours. The person being punished can't vote, and ties are settled at random.
+
+## How it's built
+
+- `public/`: the screens, in plain HTML, CSS and JavaScript
+- `lib/core.js`: every rule, plus the database tables, which are created on first use
+- `api/index.js`: the one server endpoint
+- `build.mjs`: draws the home-screen icons
+
+It runs on Vercel with a Postgres database. The challenge dates are at the top of `lib/core.js`.
+
+## Settings
+
+- `DATABASE_URL`: the Postgres connection string (required)
+- `HISTORY_JSON`: check-ins from before launch (optional; the format is in `api/index.js`)
+
+## Tests
+
+Use an empty local database, because the tests wipe it:
+
+```
+npm install
+DATABASE_URL=postgres://localhost/workout_test node --test test/rules.test.mjs
+```
