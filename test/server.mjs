@@ -6,7 +6,7 @@ globalThis.Date = class extends RealDate { constructor(...a) { a.length ? super(
 const kept = new Map();
 process.env.NO_CACHE || (globalThis[Symbol.for('@vercel/request-context')] = { get: () => ({ cache: { get: async (k) => kept.get(k), set: async (k, v) => void kept.set(k, v), delete: async (k) => void kept.delete(k) } }) });
 const { default: api } = await import('../api/index.js');
-const types = { html: 'text/html', js: 'text/javascript', css: 'text/css', png: 'image/png', jpg: 'image/jpeg', woff2: 'font/woff2', webmanifest: 'application/manifest+json' };
+const types = { html: 'text/html', js: 'text/javascript', css: 'text/css', png: 'image/png', jpg: 'image/jpeg', webp: 'image/webp', woff2: 'font/woff2', webmanifest: 'application/manifest+json' };
 http.createServer(async (req, res) => {
   const u = new URL(req.url, 'http://x');
   if (u.pathname === '/__now') { offset = RealDate.parse(u.searchParams.get('t')) - RealDate.now(); return res.end('ok'); }

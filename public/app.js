@@ -281,6 +281,8 @@ function logCard(p) {
           h('button.grow', { on: async () => { if ((await newDay()) !== null && inRange(mine().today)) act({ action: 'log', day: mine().today, status: 'sick' }, 'Now get someone to vouch for you'); } }, 'Sick day'))));
 }
 
+// Made once and reused, so a redraw never reloads or flickers them.
+const LIGHTS = ['off', 'on'].map((x) => h('img', { src: `/hero-${x}.webp`, alt: '' }));
 function today() {
   const p = mine(), day = p.today, y = plus(day, -1), live = inRange(day), last = dayNo(S.challenge.end);
   const order = { open: 0, none: 0, done: 1, late: 1, sick: 2, wait: 2, out: 3 };
@@ -290,8 +292,11 @@ function today() {
   const owed = S.polls.find((x) => x.person === me && !x.served && x.options.some((o) => o.id === x.winner && o.kind === 'custom'));
   const wait = dayNo(day) - 1;
   const asking = S.logs.filter((l) => canVouch(l) && l.day >= person(l.p).start_day && status(person(l.p), l.day) === 'wait');
+  // The barbell sits under red light until today is logged, then the lights come up.
+  const lit = !live || !!logOf(me, day);
   return [
-    h('.top', null,
+    h('.top.hero' + (lit ? '.lit' : '') + (justDone ? '.now' : ''), null,
+      LIGHTS,
       h('div', null, h('p', null, nice(day, true)), h('h1', null, live ? `Day ${dayNo(day)} of ${last}` : wait < 0 ? (wait === -1 ? 'Starts tomorrow' : `Starts in ${-wait} days`) : 'January is done')),
       live && !p.out_day && !logOf(me, day) && h('.left', null, h('p', null, 'Time left'), h('b', { id: 'left' }, untilMidnight()))),
     hint(),

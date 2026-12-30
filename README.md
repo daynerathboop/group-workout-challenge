@@ -10,7 +10,7 @@ A phone-friendly web app for a monthly group workout challenge. One tap logs the
 
 ## How it's built
 
-- `public/`: the screens, in plain HTML, CSS and JavaScript, plus the Barlow font (SIL Open Font License)
+- `public/`: the screens, in plain HTML, CSS and JavaScript, plus the Barlow font (SIL Open Font License) and `hero-off.webp` and `hero-on.webp`, the barbell at the top of Today before and after logging
 - `lib/core.js`: every rule, plus the database tables, which are created on first use
 - `api/index.js`: the one server endpoint
 - `build.mjs`: draws the home-screen icons
