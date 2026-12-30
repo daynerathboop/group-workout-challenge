@@ -34,13 +34,18 @@ const plural = (n, w) => `${n} ${w}${n === 1 ? '' : 's'}`;
 const dayNo = (day) => Math.round((Date.parse(day) - Date.parse(S.challenge.start)) / 864e5) + 1;
 const allDays = () => Array.from({ length: dayNo(S.challenge.end) }, (_, i) => plus(S.challenge.start, i));
 const count = (p) => S.logs.filter((l) => l.p === p.id && l.status !== 'sick').length;
-const clock = (at, tz) => new Date(at).toLocaleTimeString('en-US', { timeZone: tz, hour: 'numeric', minute: '2-digit' });
+const clock = (at, tz) => {
+  const o = { hour: 'numeric', minute: '2-digit' };
+  // An older phone may not know a newer time zone name someone else's phone sent.
+  try { return new Date(at).toLocaleTimeString('en-US', { ...o, timeZone: tz }); } catch { return new Date(at).toLocaleTimeString('en-US', o); }
+};
+const phoneDay = () => { const n = new Date(); return [n.getFullYear(), n.getMonth() + 1, n.getDate()].map((x) => String(x).padStart(2, '0')).join('-'); };
 const img = (id, alt) => h('img', { src: '/api?photo=' + id, alt, loading: 'lazy' });
 
 function status(p, day) {
   const l = logOf(p.id, day);
   if (p.missed.includes(day)) return 'missed'; // includes sick days nobody vouched for in time
-  if (l) return l.status === 'sick' && !l.vouched_by ? 'wait' : l.status;
+  if (l) return l.status === 'sick' && !l.vouched_by && day >= p.start_day ? 'wait' : l.status;
   if (p.out_day && day > p.out_day) return 'out';
   return day === p.today ? 'open' : 'none';
 }
@@ -53,7 +58,7 @@ function svg(cls, ...paths) {
 }
 const TICK = 'M4 12.5 9.5 18 20 6', CROSS = 'M6 6 18 18M18 6 6 18';
 const box = (st, cls = '') => h('span.bx.' + st + cls, { ariaHidden: 'true' }, st === 'done' || st === 'late' ? svg('ck', TICK) : st === 'missed' ? svg('ck', CROSS) : st === 'sick' ? 'S' : st === 'wait' ? 'S?' : st === 'out' ? '–' : null);
-const canVouch = (l) => l?.status === 'sick' && !l.vouched_by && l.p !== me && !mine()?.out_day && !pollOf(l.p, l.day);
+const canVouch = (l) => l?.status === 'sick' && !l.vouched_by && l.p !== me && l.day >= person(l.p).start_day && !mine()?.out_day && !pollOf(l.p, l.day);
 const vouch = (l, undo) => act({ action: 'vouch', person: l.p, day: l.day, undo }, undo ? 'Vouch taken back' : `You vouched for ${person(l.p).name}`);
 const vouchedBy = (l) => (l.vouched_by && l.vouched_by !== l.p ? `${called(person(l.vouched_by))} vouched for ${l.p === me ? 'you' : person(l.p).name}.` : '');
 const strip = (p) => {
@@ -64,37 +69,56 @@ const card = (title, tag, ...kids) => h('section.card', null, title && h('.hd', 
 const pad = (...kids) => h('.pad', null, kids);
 
 async function call(body = {}) {
-  const res = await fetch('/api', {
-    method: 'POST', headers: { 'content-type': 'application/json' },
-    body: JSON.stringify({ me, tz: Intl.DateTimeFormat().resolvedOptions().timeZone, ...body }),
-  });
-  const data = await res.json().catch(() => ({ error: 'Something went wrong. Try again in a moment.' }));
+  const from = me, stop = new AbortController(), limit = setTimeout(() => stop.abort(), body.photo ? 90000 : 25000);
+  let res, data;
+  try {
+    res = await fetch('/api', {
+      method: 'POST', headers: { 'content-type': 'application/json' }, signal: stop.signal,
+      body: JSON.stringify({ me, tz: Intl.DateTimeFormat().resolvedOptions().timeZone, hash: S?.hash, rev: S?.rev, ...body }),
+    });
+    data = JSON.parse(await res.text());
+  } catch (e) {
+    throw Object.assign(new Error(e instanceof SyntaxError ? 'Something went wrong. Try again in a moment.' : "You're offline."), { lost: !(e instanceof SyntaxError) });
+  } finally { clearTimeout(limit); }
   if (!res.ok) throw new Error(data.error);
+  // Answers can arrive out of order. Never swap a newer screen for an older one, or bring back a name that was switched off.
+  if (me !== from || data.rev < S?.rev) return;
+  if (data.same) { if (data.hash === S?.hash) S.rev = data.rev; return; }
   S = data;
   me = data.me;
   store.set('me', me && String(me));
 }
 async function act(body, said) {
-  if (busy) return false;
+  if (busy) { toast('Still saving the last one.'); return false; }
   busy = true;
   document.body.setAttribute('aria-busy', 'true');
+  if (body.photo) toast('Sending your photo…', 90000);
+  let lost = false;
   try {
     await call(body);
     draw();
-    if (said) toast(said);
+    toast(said);
     return true;
   } catch (e) {
-    toast(e instanceof TypeError ? "You're offline. Nothing was saved." : e.message);
+    lost = e.lost;
+    toast(!lost ? e.message : navigator.onLine === false ? "You're offline. Nothing was saved." : 'The connection dropped. Check if it saved before you try again.');
     return false;
-  } finally { busy = false; document.body.removeAttribute('aria-busy'); }
+  } finally { busy = false; document.body.removeAttribute('aria-busy'); if (lost) refresh(); }
+}
+// A screen left open overnight still shows yesterday. Catch up before acting on "today". Null if it couldn't.
+async function newDay() {
+  const was = mine().today;
+  if (was === phoneDay()) return false;
+  return (await act({})) && mine() ? mine().today !== was : null;
 }
 let timer;
-function toast(text) {
+function toast(text, ms = 3500) {
   const t = $('toast');
+  if (!text) { t.className = ''; return; }
   // A dialog sits above the page, so the message has to move inside it to be seen.
   ($('sheet').open ? $('sheet') : document.body).append(t);
   t.textContent = text; t.className = 'show';
-  clearTimeout(timer); timer = setTimeout(() => (t.className = ''), 3500);
+  clearTimeout(timer); timer = setTimeout(() => (t.className = ''), ms);
 }
 
 function pickPhoto() {
@@ -110,8 +134,7 @@ function pickPhoto() {
 }
 async function shrink(file) {
   const url = URL.createObjectURL(file), i = new Image();
-  i.src = url;
-  await i.decode();
+  try { await new Promise((ok, no) => { i.onload = ok; i.onerror = no; i.src = url; }); } finally { setTimeout(() => URL.revokeObjectURL(url), 60000); }
   const c = document.createElement('canvas');
   let size = 1280, out;
   do {
@@ -121,7 +144,6 @@ async function shrink(file) {
     out = c.toDataURL('image/jpeg', 0.72);
     size *= 0.75;
   } while (out.length > 4e5 && size > 400); // about 0.3 MB
-  URL.revokeObjectURL(url);
   return out;
 }
 
@@ -140,12 +162,12 @@ function daySheet(p, day) {
   const save = async (body, said) => { if (await act(body, said)) daySheet(person(p.id), day); };
   const needs = S.needsPoll.some((n) => n.person === p.id && n.day === day);
   const same = l?.status === 'sick' ? 'sick' : 'done';
-  const canSick = l?.status !== 'sick' && (day >= plus(today, -1) || before || st === 'done');
+  const canSick = !poll && l?.status !== 'sick' && (day >= plus(today, -1) || before || st === 'done');
   sheet(
     h('.hd', null, h('h1', null, `Day ${dayNo(day)}`), h('span.tag.' + st, null, WORD[st])),
     h('p.dim', null, `${called(p)} · ${nice(day, true)}`),
     l?.photo && img(l.photo, `${p.name}'s workout photo`),
-    l?.status === 'sick' && h('p.line', null, vouchedBy(l) || (l.vouched_by ? 'Sick day.' : st === 'missed' ? 'Called in sick, but nobody vouched in time.' : own ? `Someone else has to vouch for you by the end of ${nice(plus(day, 1))}, or it counts as missed.` : 'Nobody has vouched for this sick day yet.')),
+    l?.status === 'sick' && h('p.line', null, vouchedBy(l) || (l.vouched_by || before ? 'Sick day.' : st === 'missed' ? 'Called in sick, but nobody vouched in time.' : own ? `Someone else has to vouch for you by the end of ${nice(plus(day, 1))}, or it counts as missed.` : 'Nobody has vouched for this sick day yet.')),
     canVouch(l) && h('.row', null, h('button.main', { on: async () => { if (await vouch(l)) daySheet(person(p.id), day); } }, `Vouch for ${p.name}`)),
     l?.vouched_by === me && l.p !== me && h('.row', null, h('button', { on: async () => { if (await vouch(l, true)) daySheet(person(p.id), day); } }, 'Take back your vouch')),
     own && l && h('.row', null,
@@ -186,11 +208,13 @@ function join() {
   const input = h('input', { maxLength: 30, placeholder: 'Your name', autocomplete: 'given-name', 'aria-label': 'Your name' });
   input.dataset.keep = 'name';
   const enter = (name) => act({ action: 'join', name }, `You're in, ${name}.`);
+  // Someone else may have joined since this screen loaded, so a taken name needs the latest list to tap.
+  const typed = async (name) => { if (!(await act({ action: 'join', name, fresh: true }, `You're in, ${name}.`))) { await call().catch(() => {}); draw(); } };
   return [
     h('.top', null, h('div', null, h('p', null, `${nice(S.challenge.start)} to ${nice(S.challenge.end)}`), h('h1', null, NAME))),
     card("What's your name?", null, pad(
       h('p.dim', null, 'Work out every day. Log it before midnight, wherever you are.'),
-      h('form', { submit: () => enter(input.value.trim()) }, input, h('button.main.wide', { type: 'submit' }, 'Join')))),
+      h('form', { submit: () => typed(input.value.trim()) }, input, h('button.main.wide', { type: 'submit' }, 'Join')))),
     hint(),
     S.people.length > 0 && card('Already in?', 'Tap your name', pad(h('.row', null, S.people.map((p) => h('button', { on: () => enter(p.name) }, p.name))))),
   ];
@@ -200,7 +224,7 @@ function untilMidnight() {
   const n = new Date(), m = Math.max(1, Math.ceil((new Date(n.getFullYear(), n.getMonth(), n.getDate() + 1) - n) / 6e4));
   return m >= 60 ? `${Math.floor(m / 60)} h ${m % 60} m` : `${m} m`;
 }
-setInterval(() => { if ($('left')) $('left').textContent = untilMidnight(); }, 15000);
+setInterval(() => { if ($('left')) $('left').textContent = untilMidnight(); if (S && mine() && mine().today !== phoneDay()) refresh(); }, 15000);
 
 // The icon, drawn at full size, when today's workout goes in.
 function slam() {
@@ -211,7 +235,9 @@ function slam() {
   setTimeout(() => el.remove(), 1500);
 }
 async function logToday(body, said) {
+  if ((await newDay()) === null) return;
   const p = mine(), first = !logOf(me, p.today);
+  if (!inRange(p.today) || (!first && !body)) return;
   justDone = true;
   const ok = await act({ action: 'log', day: p.today, status: 'done', ...body }, said);
   justDone = false;
@@ -234,11 +260,11 @@ function logCard(p) {
         l.photo && img(l.photo, 'Your workout photo'),
         h('.row', null,
           did && h('button.grow', { on: () => withPhoto((photo) => act({ action: 'log', day, status: 'done', photo }, 'Photo added')) }, l.photo ? 'New photo' : 'Add photo'),
-          h('button.grow', { on: () => act({ action: 'unlog', day }, 'Undone') }, 'Undo')))
+          h('button.grow', { on: async () => { const over = await newDay(); if (over) toast('That was yesterday. Nothing was undone.'); else if (over === false) act({ action: 'unlog', day }, 'Undone'); } }, 'Undo')))
       : pad(h('button.main.wide', { on: () => logToday() }, 'Log today'),
         h('.row', null,
           h('button.grow', { on: () => withPhoto((photo) => logToday({ photo })) }, 'Log with photo'),
-          h('button.grow', { on: () => act({ action: 'log', day, status: 'sick' }, 'Now get someone to vouch for you') }, 'Sick day'))));
+          h('button.grow', { on: async () => { if ((await newDay()) !== null && inRange(mine().today)) act({ action: 'log', day: mine().today, status: 'sick' }, 'Now get someone to vouch for you'); } }, 'Sick day'))));
 }
 
 function today() {
@@ -356,7 +382,7 @@ function feedCard(x) {
       : can && S.needsPoll.some((n) => n.person === x.p && n.day === x.miss.day) && h('button.wide', { on: () => startPoll(x.p, x.miss.day) }, 'Start a punishment poll')),
     h('.pad.react', null, [['respect', '💪', 'Respect'], ['rat', '🐀', 'Ratbag'], ['sloth', '🦥', 'Sloth'], ['laugh', '😂', 'Laugh']].map(([kind, emoji, label]) => {
       const who = S.reactions.find((r) => r.item === x.key && r.kind === kind)?.who ?? [];
-      return h('button.emoji', { ariaPressed: String(who.includes(me)), ariaLabel: `${label}, ${who.length}`, title: [label, who.map((id) => person(id)?.name).join(', ')].filter(Boolean).join(': '), on: () => act({ action: 'react', item: x.key, kind }) }, emoji, who.length > 0 && h('b', null, String(who.length)));
+      return h('button.emoji', { ariaPressed: String(who.includes(me)), ariaLabel: `${label}, ${who.length}`, title: [label, who.map((id) => person(id)?.name).join(', ')].filter(Boolean).join(': '), on: () => act({ action: 'react', item: x.key, kind, on: !who.includes(me) }) }, emoji, who.length > 0 && h('b', null, String(who.length)));
     }), h('button', { ariaExpanded: String(open), on: () => { replying = open ? null : x.key; draw(); document.querySelector(`[data-keep="re${x.key}"]`)?.focus(); } }, 'Reply')),
     (replies.length > 0 || open) && h('.replies', null, replies.map((r) => h('p', null, h('b', null, called(person(r.p))), ' ', r.text,
       r.p === me && h('button.link.small.dim', { ariaLabel: 'Delete your reply', on: () => act({ action: 'unreply', id: r.id }, 'Deleted') }, 'Delete'))),
@@ -429,7 +455,7 @@ function draw() {
   // Keep half-typed text and focus when fresh data arrives.
   const typed = [...document.querySelectorAll('[data-keep]')].map((e) => [e.dataset.keep, e.value, e === document.activeElement]);
   $('app').replaceChildren(...(joined ? TABS[tab][1]() : join()).flat(9).filter((n) => n != null && n !== false));
-  for (const [k, v, f] of typed) { const e = document.querySelector(`[data-keep="${k}"]`); if (e) { e.value = v; if (f) e.focus(); } }
+  for (const [k, v, f] of typed) { const e = document.querySelector(`[data-keep="${CSS.escape(k)}"]`); if (e) { e.value = v; if (f) e.focus(); } }
   if (!joined) return;
   const todo = S.needsPoll.length + S.polls.filter((p) => !p.winner && p.person !== me && !p.options.some((o) => o.votes.includes(me))).length;
   $('tabs').replaceChildren(...Object.entries(TABS).map(([k, [label, , icon]]) => h('button', { on: () => go(k), 'aria-current': k === tab ? 'page' : null },
@@ -438,7 +464,7 @@ function draw() {
 async function refresh() {
   if (busy || document.hidden || $('sheet').open || (!me && S)) return;
   try { await call(); draw(); } catch (e) {
-    if (!S) $('app').replaceChildren(h('.wait', null, h('p', null, e instanceof TypeError ? "You're offline." : e.message), h('button', { on: refresh }, 'Try again')));
+    if (!S) $('app').replaceChildren(h('.wait', null, h('p', null, e.message), h('button', { on: refresh }, 'Try again')));
   }
 }
 document.addEventListener('visibilitychange', refresh);

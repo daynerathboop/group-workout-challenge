@@ -228,3 +228,88 @@ test('vouch column is added to a database that already has logs, and imported si
   const r = await go(null, LA, '2027-01-05T20:00:00Z');
   assert.equal(st(r, o.rows[0].id, '2027-01-01'), 'done'); assert.ok(!r.people.find((p) => p.name === 'Imp').missed.includes('2027-01-01'));
 });
+
+// The copy of the lists that saves waking the database
+const copy = () => { const m = { v: null, reads: 0, get: async () => (m.reads++, m.v), set: async (v) => { m.v = v; }, clear: async () => { m.v = null; } }; return m; };
+const noDb = { connect: () => { throw new Error('touched the database'); } };
+const seen = (s) => JSON.parse(JSON.stringify({ ...s, rev: 0, now: 0, hash: 0 }));
+
+test('looking does not touch the database, and midnights still pass', async () => {
+  const c = copy(), o = await join('Ore', LA, PRE);
+  await handle(db, { me: o, tz: LA }, at('2027-01-01T20:00:00Z'), c);
+  const look = (now, b = {}, d = noDb) => handle(d, { me: o, tz: LA, ...b }, at(now), c);
+  assert.deepEqual(P(await look('2027-01-02T07:59:59Z'), o).missed, []);
+  assert.deepEqual(P(await look('2027-01-02T08:00:00Z'), o).missed, ['2027-01-01']);
+  // A new time zone, an unknown person, or a phone that has seen something newer all go to the database
+  for (const b of [{ tz: SYD }, { me: 99 }, { rev: 1e6 }]) await assert.rejects(look('2027-01-02T08:00:00Z', b), /touched/);
+  // So does a poll that has run out of time
+  const w = await join('Wen', LA, PRE);
+  const r = await handle(db, { me: w, tz: LA, action: 'startPoll', person: o, day: '2027-01-01' }, at('2027-01-02T20:00:00Z'), c);
+  await handle(db, { me: w, tz: LA, action: 'vote', poll: r.polls[0].id, option: r.polls[0].options[1].id }, at('2027-01-02T20:00:00Z'), c);
+  await look('2027-01-04T19:59:59Z');
+  await assert.rejects(look('2027-01-04T20:00:00Z'), /touched/);
+  assert.equal(P(await look('2027-01-04T20:00:00Z', {}, db), o).out_day, '2027-01-01');
+  await look('2027-01-04T20:00:00Z');
+});
+test('an unchanged screen gets a short answer, and a changed one gets everything', async () => {
+  const c = copy(), o = await join('Ore', LA, PRE), T = '2027-01-01T20:00:00Z';
+  const a = await handle(db, { me: o, tz: LA }, at(T), c);
+  assert.deepEqual(await handle(noDb, { me: o, tz: LA, hash: a.hash }, at('2027-01-01T21:00:00Z'), c), { same: true, hash: a.hash, rev: a.rev, me: o });
+  assert.ok((await handle(noDb, { me: o, tz: LA, hash: a.hash }, at('2027-01-02T09:00:00Z'), c)).people);
+  assert.ok((await handle(db, { me: o, tz: LA, hash: a.hash, ...log('2027-01-01') }, at(T), c)).logs.length);
+});
+test('a refused or broken change leaves the copy matching the database', async () => {
+  const c = copy(), o = await join('Ore', LA, PRE), T = '2027-01-01T20:00:00Z';
+  await handle(db, { me: o, tz: LA }, at(T), c);
+  await assert.rejects(handle(db, { me: o, tz: LA, ...log('2027-01-05') }, at(T), c), /hasn't started/);
+  assert.equal((await handle(noDb, { me: o, tz: LA }, at(T), c)).logs.length, 0);
+  const cut = { connect: async () => { const k = await db.connect(); return { release: () => k.release(), query: (s, a) => (s === 'commit' ? Promise.reject(new Error('cut off')) : k.query(s, a)) }; } };
+  await assert.rejects(handle(cut, { me: o, tz: LA, ...log('2027-01-01') }, at(T), c), /cut off/);
+  assert.equal(c.v, null);
+  c.v = 'rubbish'; assert.equal((await handle(db, { me: o, tz: LA }, at(T), c)).logs.length, 0);
+});
+test('25 people tapping everything at once: nothing breaks and the copy ends up right', async () => {
+  const c = copy(), ids = []; for (let i = 0; i < 25; i++) ids.push(await join('P' + i, i % 2 ? LA : SYD, PRE));
+  const T = at('2027-01-03T20:00:00Z'), D = '2027-01-01', send = (i, b = {}) => handle(db, { me: ids[i], tz: i % 2 ? LA : SYD, ...b }, T, c);
+  const all = await Promise.allSettled(ids.flatMap((id, i) => [send(i, log('2027-01-03')), send(i), send(i, { action: 'startPoll', person: ids[0], day: D }), send(i, { action: 'react', item: `day:${ids[1]}:${D}`, kind: 'rat', on: true }), send(i, { action: 'post', text: 'hi ' + i })]));
+  const bad = all.filter((x) => x.status === 'rejected').map((x) => x.reason.message);
+  assert.equal(bad.length, 24); assert.ok(bad.every((m) => /already started/.test(m)), bad.join());
+  const [a, b] = [await handle(noDb, { me: ids[3], tz: LA }, T, c), await handle(db, { me: ids[3], tz: LA }, T)];
+  assert.deepEqual(seen(a), seen(b)); assert.equal(a.posts.length, 25); assert.equal(a.polls.length, 1); assert.equal(a.reactions[0].who.length, 25);
+});
+test('a vouch and a poll at the same moment: only one of them wins', async () => {
+  const o = await join('Ore', LA, PRE), w = await join('Wen', LA, PRE), x = await join('Xan', LA, PRE);
+  for (let d = 1; d <= 8; d++) {
+    const D = `2027-01-0${d}`; await go(o, LA, D + 'T20:00:00Z', log(D, 'sick'));
+    const r = await Promise.allSettled([go(w, LA, '2027-01-12T20:00:00Z', { action: 'vouch', person: o, day: D }), go(x, LA, '2027-01-12T20:00:00Z', { action: 'startPoll', person: o, day: D })]);
+    assert.equal(r.filter((z) => z.status === 'fulfilled').length, 1);
+  }
+});
+test('a typed name that is taken is refused, but tapping it signs in', async () => {
+  const a = await join('Sam', LA, PRE);
+  await assert.rejects(go(null, SYD, PRE, { action: 'join', name: ' SAM', fresh: true }), /already in/);
+  assert.equal(P(await go(a, LA, PRE), a).tz, LA); assert.equal(await join('Sam', LA, PRE), a);
+});
+test('a missed day with a poll cannot be turned into a sick day that nobody can vouch for', async () => {
+  const o = await join('Ore', LA, PRE), w = await join('Wen', LA, PRE), T = '2027-01-02T20:00:00Z';
+  await go(w, LA, T, { action: 'startPoll', person: o, day: '2027-01-01' });
+  await assert.rejects(go(o, LA, T, log('2027-01-01', 'sick')), /vote Excused/);
+  assert.equal(st(await go(o, LA, T, log('2027-01-01')), o, '2027-01-01'), 'late');
+});
+test('reactions say which way they mean, and odd input is refused', async () => {
+  const o = await join('Ore', LA, PRE), T = '2027-01-02T20:00:00Z', w = await join('Wen', LA, PRE);
+  const rx = (on) => go(o, LA, T, { action: 'react', item: `day:${o}:2027-01-01`, kind: 'rat', on });
+  await rx(true); assert.equal((await rx(true)).reactions.length, 1); assert.equal((await rx(false)).reactions.length, 0); assert.equal((await rx(false)).reactions.length, 0);
+  for (const day of [['2027-01-01'], '2027-01-01x', null]) { await assert.rejects(go(o, LA, T, log(day)), /isn't in the challenge/); await assert.rejects(go(w, LA, T, { action: 'startPoll', person: o, day }), /isn't in the challenge/); }
+  await go(o, LA, T, log('2027-01-02', 'sick')); await assert.rejects(go(o, LA, T, { action: 'vouch', person: String(o), day: '2027-01-02' }), /Someone else/);
+});
+test('flying either way: Sydney to Oregon reopens the day, Oregon to Sydney skips ahead', async () => {
+  const o = await join('Fly', SYD, PRE);
+  await go(o, SYD, '2027-01-01T02:00:00Z', log('2027-01-01'));
+  // Jan 2 is over in Sydney, then the phone lands in Oregon where it is still Jan 2
+  assert.deepEqual(P(await go(o, SYD, '2027-01-02T14:00:00Z'), o).missed, ['2027-01-02']);
+  let r = await go(o, LA, '2027-01-02T20:00:00Z', log('2027-01-02')); assert.equal(st(r, o, '2027-01-02'), 'done'); assert.deepEqual(P(r, o).missed, []); assert.equal(P(r, o).streak, 2);
+  // Back to Sydney from Oregon on the evening of Jan 3: it is already Jan 4 there
+  await go(o, LA, '2027-01-04T05:00:00Z', log('2027-01-03'));
+  r = await go(o, SYD, '2027-01-04T20:00:00Z'); assert.equal(P(r, o).today, '2027-01-05'); assert.deepEqual(P(r, o).missed, ['2027-01-04']);
+});

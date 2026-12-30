@@ -15,7 +15,7 @@ A phone-friendly web app for a monthly group workout challenge. One tap logs the
 - `api/index.js`: the one server endpoint
 - `build.mjs`: draws the home-screen icons
 
-It runs on Vercel with a Postgres database. The challenge dates are at the top of `lib/core.js`.
+It runs on Vercel with a Postgres database. A shared copy of the data in Vercel's Runtime Cache answers phones that are only looking, so the database can sleep. If you edit the database by hand, the app can take up to an hour to notice, or until someone's next tap that saves something. The challenge dates are at the top of `lib/core.js`.
 
 ## Settings
 

@@ -102,3 +102,4 @@ dialog::backdrop{background:#000a}dialog .hd{padding:0 0 4px}dialog>img{width:10
 @keyframes shake{0%{transform:translate(9px,-4px)}35%{transform:translate(-6px,3px)}70%{transform:translate(3px,-1px)}}@keyframes out{to{transform:translateY(-100%)}}
 @media(max-width:359px){.group .th,.group .tr{grid-template-columns:minmax(0,1fr) 36px 34px 40px 84px}}
 @media(prefers-reduced-motion:reduce){*{transition:none!important;animation:none!important}}
+li .grow{overflow-wrap:anywhere}
