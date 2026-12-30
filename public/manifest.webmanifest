@@ -1,6 +1,6 @@
 {
-  "name": "Workout challenge", "short_name": "Workout", "start_url": "/", "display": "standalone",
-  "background_color": "#f6f5f1", "theme_color": "#f6f5f1",
+  "name": "Ratbags Workout Challenge", "short_name": "Ratbags", "start_url": "/", "display": "standalone",
+  "background_color": "#0f1012", "theme_color": "#0f1012",
   "related_applications": [{ "platform": "webapp", "url": "/manifest.webmanifest" }],
   "icons": [
     { "src": "/icon-192.png", "sizes": "192x192", "type": "image/png" },

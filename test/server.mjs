@@ -3,7 +3,7 @@ import http from 'node:http'; import { readFile } from 'node:fs/promises';
 let offset = 0; const RealDate = Date;
 globalThis.Date = class extends RealDate { constructor(...a) { a.length ? super(...a) : super(RealDate.now() + offset); } static now() { return RealDate.now() + offset; } };
 const { default: api } = await import('../api/index.js');
-const types = { html: 'text/html', js: 'text/javascript', css: 'text/css', png: 'image/png', webmanifest: 'application/manifest+json' };
+const types = { html: 'text/html', js: 'text/javascript', css: 'text/css', png: 'image/png', woff2: 'font/woff2', webmanifest: 'application/manifest+json' };
 http.createServer(async (req, res) => {
   const u = new URL(req.url, 'http://x');
   if (u.pathname === '/__now') { offset = RealDate.parse(u.searchParams.get('t')) - RealDate.now(); return res.end('ok'); }

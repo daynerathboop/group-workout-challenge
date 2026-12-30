@@ -1,5 +1,5 @@
 import test from 'node:test'; import assert from 'node:assert/strict'; import { createRequire } from 'node:module';
-import { handle, setup, photo } from '../lib/core.js';
+import { handle, setup, photo, dayStart } from '../lib/core.js';
 const pg = createRequire(import.meta.url)('pg');
 const db = new pg.Pool({ connectionString: process.env.DATABASE_URL });
 const SYD = 'Australia/Sydney', LA = 'America/Los_Angeles';
@@ -143,4 +143,45 @@ test('25 people logging at once', async () => {
   const ids = []; for (let i = 0; i < 25; i++) ids.push(await join('P' + i, i % 2 ? LA : SYD, PRE));
   await Promise.all(ids.map((id, i) => go(id, i % 2 ? LA : SYD, '2027-01-01T20:00:00Z', log('2027-01-01'))));
   assert.equal((await go(ids[0], SYD, '2027-01-01T20:00:00Z')).logs.length, 25);
+});
+test('a day starts at local midnight, either side of a clock change', () => {
+  assert.equal(+dayStart('2027-01-02', LA), +at('2027-01-02T08:00:00Z'));
+  assert.equal(+dayStart('2027-01-02', SYD), +at('2027-01-01T13:00:00Z'));
+  assert.equal(+dayStart('2027-03-15', LA), +at('2027-03-15T07:00:00Z'));
+  assert.equal(+dayStart('2027-01-02', 'Asia/Kolkata'), +at('2027-01-01T18:30:00Z'));
+});
+test('feed: a missed day shows up at local midnight and goes once it is logged', async () => {
+  const o = await join('Ore', LA, PRE);
+  assert.deepEqual((await go(o, LA, '2027-01-02T07:59:59Z')).misses, []);
+  const [m] = (await go(o, LA, '2027-01-02T08:00:00Z')).misses;
+  assert.equal(m.p, o); assert.equal(m.day, '2027-01-01'); assert.equal(+m.at, +at('2027-01-02T08:00:00Z'));
+  assert.deepEqual((await go(o, LA, '2027-01-02T09:00:00Z', log('2027-01-01'))).misses, []);
+});
+test('feed: reactions switch on and off, and only work on real things', async () => {
+  const a = await join('A', LA, PRE), b = await join('B', LA, PRE), now = '2027-01-02T20:00:00Z', item = `day:${a}:2027-01-01`;
+  const react = (who, kind, i = item) => go(who, LA, now, { action: 'react', item: i, kind });
+  await react(a, 'laugh'); await react(b, 'laugh');
+  let r = await react(b, 'weak');
+  assert.deepEqual(r.reactions.find((x) => x.kind === 'laugh'), { item, kind: 'laugh', who: [a, b] }); assert.equal(r.reactions.length, 2);
+  r = await react(b, 'laugh'); assert.deepEqual(r.reactions.find((x) => x.kind === 'laugh').who, [a]);
+  await assert.rejects(react(b, 'love'), /Unknown reaction/);
+  for (const bad of [`day:${a}:2027-01-02`, `day:${a}:2026-12-31`, `day:999:2027-01-01`, 'post:1', 'served:1', 'day:1', `post:${a}:2027-01-01`, "x'; drop table people", null]) await assert.rejects(react(b, 'weak', bad), /gone from the feed/);
+});
+test('feed: posts and replies, and only the author can delete them', async () => {
+  const a = await join('A', LA, PRE), b = await join('B', LA, PRE);
+  await assert.rejects(go(a, LA, PRE, { action: 'post', text: '  ' }), /Write something/);
+  let r = await go(a, LA, PRE, { action: 'post', text: ' Who is  in? ', photo: 'data:image/jpeg;base64,/9j/AAAA' });
+  const p = r.posts[0], item = 'post:' + p.id; assert.equal(p.text, 'Who is in?'); assert.ok(p.photo);
+  r = await go(b, LA, PRE, { action: 'reply', item, text: 'Me' });
+  assert.deepEqual([r.replies[0].item, r.replies[0].p, r.replies[0].text], [item, b, 'Me']);
+  await assert.rejects(go(a, LA, PRE, { action: 'unreply', id: r.replies[0].id }), /isn't your reply/);
+  await assert.rejects(go(b, LA, PRE, { action: 'unpost', id: p.id }), /isn't your post/);
+  await assert.rejects(go(b, LA, PRE, { action: 'reply', item, text: '' }), /Write a reply/);
+  r = await go(a, LA, PRE, { action: 'unpost', id: p.id }); assert.deepEqual([r.posts, r.replies], [[], []]);
+});
+test('the new tables are added to a database that already has people and check-ins', async () => {
+  const a = await join('A', LA, PRE); await go(a, LA, '2027-01-01T20:00:00Z', log('2027-01-01', 'done', { note: 'ran' }));
+  await db.query('drop table posts, reactions, replies'); await setup(db, null);
+  const r = await go(a, LA, '2027-01-01T20:00:00Z');
+  assert.equal(r.people.length, 1); assert.equal(r.logs[0].note, 'ran'); assert.deepEqual([r.posts, r.replies, r.reactions], [[], [], []]);
 });
