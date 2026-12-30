@@ -48,7 +48,7 @@ svg{fill:none;stroke:currentColor;stroke-linecap:round;stroke-linejoin:round;str
 .strip i,.key i{flex:1;border-radius:1.5px;background:var(--empty)}
 i.done{background:var(--on)!important}i.late{background:var(--late)!important}i.missed{background:var(--red)!important}
 i.sick{background:none!important;box-shadow:inset 0 0 0 1.2px var(--outline)}i.open{background:none!important;box-shadow:inset 0 0 0 1.4px var(--red)}
-.key{display:flex;flex-wrap:wrap;gap:6px 16px;padding-top:12px;font-size:14px;color:var(--dim)}.key span{display:flex;gap:6px;align-items:center}.key i{flex:none;width:9px;height:18px}
+.days+.key{padding-top:12px}.key{display:flex;flex-wrap:wrap;gap:6px 16px;font-size:14px;color:var(--dim)}.key span{display:flex;gap:6px;align-items:center}.key i{flex:none;width:9px;height:18px}
 .th,.tr{display:grid;align-items:center;gap:8px;width:100%;padding:0 12px;text-align:left}
 .th{font:500 13px/1 var(--sc);color:var(--dim);padding-block:8px;border-bottom:1px solid var(--line)}
 .tr{background:none;border-radius:0;border-bottom:1px solid var(--line);min-height:46px;font-weight:500;font-size:16px}

@@ -173,7 +173,7 @@ function groupDaySheet(day) {
     h('ul.list', null, S.people.map((p) => { const st = status(p, day), l = logOf(p.id, day); return h('li', null, h('button.person', { on: () => daySheet(p, day) },
       h('span.grow', null, called(p), l?.note && h('small', null, l.note)), h('span.dim.small', null, WORD[st]), box(st))); })));
 }
-const key = () => h('.key', null, ['done', 'late', 'missed', 'sick', 'open'].map((s) => h('span', null, h('i.' + s), s === 'sick' ? 'Sick' : s === 'open' ? 'Today' : WORD[s])));
+const key = () => h('.key', null, ['done', 'late', 'missed', 'sick', 'open'].map((s) => h('span', null, h('i.' + s), s === 'sick' ? 'Sick' : s === 'open' ? 'Today, not logged' : WORD[s])));
 const startPoll = async (id, day) => {
   const ok = await act({ action: 'startPoll', person: id, day }, 'Poll started. It closes in 48 hours.');
   if (ok) go('polls');
@@ -324,9 +324,8 @@ function month() {
       disabled: d > now && !per[i], ariaLabel: `${nice(d)}: ${plural(per[i], 'workout')}`, on: () => groupDaySheet(d),
       style: per[i] ? `--f:${Math.round(25 + (75 * per[i]) / most)}%` : null, className: [d === now && 'now', per[i] && 'on', per[i] / most > 0.45 && 'hi'].filter(Boolean).join(' ') },
       h('b', null, d <= now || per[i] ? String(per[i]) : ''), h('small', null, String(i + 1)))))),
-    card('Everyone', 'Tap a name', h('.every', null, h('.th', null, h('span', null, 'Name'), h('span.scale', null, ['1', '7', '14', '21', String(days.length)].map((n) => h('span', null, n))), h('span', null, 'Done')),
-      S.people.map((p) => h('button.tr', { on: () => personSheet(p), ariaLabel: `${called(p)}: ${count(p)} done, ${p.missed.length} missed` }, h('span.cut', null, called(p)), strip(p), h('b', null, String(count(p)))))),
-      pad(key()))];
+    card('Everyone', 'Tap a name', pad(key()), h('.every', null, h('.th', null, h('span', null, 'Name'), h('span.scale', null, ['1', '7', '14', '21', String(days.length)].map((n) => h('span', null, n))), h('span', null, 'Done')),
+      S.people.map((p) => h('button.tr', { on: () => personSheet(p), ariaLabel: `${called(p)}: ${count(p)} done, ${p.missed.length} missed` }, h('span.cut', null, called(p)), strip(p), h('b', null, String(count(p)))))))];
 }
 
 function ago(at) {
