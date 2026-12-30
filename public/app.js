@@ -121,9 +121,23 @@ function toast(text, ms = 3500) {
   clearTimeout(timer); timer = setTimeout(() => (t.className = ''), ms);
 }
 
+// Android's photo picker has no camera in it, so ask first. iPhones offer the camera in their own menu.
 function pickPhoto() {
+  if (device !== 'android') return openPicker(false);
+  return new Promise((done) => {
+    const s = $('source'), pick = (camera) => () => { s.close(); done(openPicker(camera)); };
+    s.replaceChildren(h('h1', null, 'Add a photo'),
+      h('button.main.wide', { on: pick(true) }, 'Take a photo'),
+      h('button.wide', { on: pick(false) }, 'Choose from your photos'),
+      h('button.wide.link', { on: () => s.close() }, 'Cancel'));
+    s.showModal();
+  });
+}
+$('source').addEventListener('click', (e) => { if (e.target === $('source')) $('source').close(); });
+function openPicker(camera) {
   return new Promise((done) => {
     const f = $('file');
+    if (camera) f.setAttribute('capture', 'environment'); else f.removeAttribute('capture');
     f.value = '';
     f.onchange = async () => {
       if (!f.files[0]) return;
