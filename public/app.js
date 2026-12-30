@@ -353,9 +353,9 @@ function feedCard(x) {
     x.photo && img(x.photo, `Photo from ${who.name}`),
     x.miss && pad(poll ? h('button.wide', { on: () => go('polls') }, x.owes ? `Verdict: ${x.owes}` : 'Vote on what they owe')
       : can && S.needsPoll.some((n) => n.person === x.p && n.day === x.miss.day) && h('button.wide', { on: () => startPoll(x.p, x.miss.day) }, 'Start a punishment poll')),
-    h('.pad.react', null, [['respect', 'Respect'], ['weak', 'Weak'], ['laugh', 'Laugh']].map(([kind, label]) => {
+    h('.pad.react', null, [['respect', '💪', 'Respect'], ['weak', '🍅', 'Weak'], ['laugh', '😂', 'Laugh']].map(([kind, emoji, label]) => {
       const who = S.reactions.find((r) => r.item === x.key && r.kind === kind)?.who ?? [];
-      return h('button', { ariaPressed: String(who.includes(me)), title: who.map((id) => person(id)?.name).join(', '), on: () => act({ action: 'react', item: x.key, kind }) }, label, who.length > 0 && h('b', null, String(who.length)));
+      return h('button.emoji', { ariaPressed: String(who.includes(me)), ariaLabel: `${label}, ${who.length}`, title: [label, who.map((id) => person(id)?.name).join(', ')].filter(Boolean).join(': '), on: () => act({ action: 'react', item: x.key, kind }) }, emoji, who.length > 0 && h('b', null, String(who.length)));
     }), h('button', { ariaExpanded: String(open), on: () => { replying = open ? null : x.key; draw(); document.querySelector(`[data-keep="re${x.key}"]`)?.focus(); } }, 'Reply')),
     (replies.length > 0 || open) && h('.replies', null, replies.map((r) => h('p', null, h('b', null, called(person(r.p))), ' ', r.text,
       r.p === me && h('button.link.small.dim', { ariaLabel: 'Delete your reply', on: () => act({ action: 'unreply', id: r.id }, 'Deleted') }, 'Delete'))),

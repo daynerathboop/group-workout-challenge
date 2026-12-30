@@ -76,7 +76,7 @@ i.sick{background:none!important;box-shadow:inset 0 0 0 1.2px var(--outline)}i.o
 form>.main.wide{margin-top:8px}.card p.dim+form{margin-top:12px}
 article>img{display:block;width:100%;max-height:70vh;object-fit:cover;min-height:120px;background:var(--fill);margin-bottom:12px}
 .say{display:flex;gap:8px;padding:8px}.say input{flex:1;min-width:0}
-.react{display:flex;flex-wrap:wrap;gap:6px}.react button{min-height:42px;padding:0 11px;border-radius:4px;font-size:14px;color:var(--dim)}.react b{color:var(--ink);margin-left:5px}
+.react{display:flex;flex-wrap:wrap;gap:6px}.react button{min-height:42px;padding:0 11px;border-radius:4px;font-size:14px;color:var(--dim)}.react b{color:var(--ink);margin-left:7px;font:700 16px/1 var(--sc)}.react .emoji{display:flex;align-items:center;justify-content:center;min-width:52px;min-height:44px;font-size:21px;line-height:1}.react button:last-child{min-height:44px;margin-left:auto}
 .react button[aria-pressed=true]{background:var(--on);color:var(--onink)}.react button[aria-pressed=true] b{color:var(--onink)}
 .replies{border-top:1px solid var(--line);padding:10px 12px;font-size:15px}.replies p{overflow-wrap:anywhere}.replies p+p{margin-top:6px}.replies .link{min-height:28px;padding:0 0 0 8px}
 .opt{display:grid;grid-template-columns:28px minmax(0,1fr) 30px;gap:14px;align-items:center;width:100%;min-height:76px;padding:12px;border-top:1px solid var(--line);border-radius:0;background:none;text-align:left;font-weight:500;color:var(--ink)}
