@@ -4,7 +4,7 @@ const store = {
   set: (k, v) => { try { v === null ? localStorage.removeItem(k) : localStorage.setItem(k, v); } catch {} },
 };
 const NAME = 'Ratbags Workout Challenge';
-const WORD = { done: 'Done', late: 'Late', sick: 'Sick day', missed: 'Missed', open: 'Still to go', none: 'Nothing logged', out: 'Out' };
+const WORD = { done: 'Done', late: 'Late', sick: 'Sick day', wait: 'Sick, needs a vouch', missed: 'Missed', open: 'Still to go', none: 'Nothing logged', out: 'Out' };
 let S = null, me = Number(store.get('me')) || null, tab = 'today', busy = false;
 let justDone = false, replying = null, shown = 30;
 
@@ -39,8 +39,8 @@ const img = (id, alt) => h('img', { src: '/api?photo=' + id, alt, loading: 'lazy
 
 function status(p, day) {
   const l = logOf(p.id, day);
-  if (l) return l.status;
-  if (p.missed.includes(day)) return 'missed';
+  if (p.missed.includes(day)) return 'missed'; // includes sick days nobody vouched for in time
+  if (l) return l.status === 'sick' && !l.vouched_by ? 'wait' : l.status;
   if (p.out_day && day > p.out_day) return 'out';
   return day === p.today ? 'open' : 'none';
 }
@@ -52,7 +52,10 @@ function svg(cls, ...paths) {
   return el;
 }
 const TICK = 'M4 12.5 9.5 18 20 6', CROSS = 'M6 6 18 18M18 6 6 18';
-const box = (st, cls = '') => h('span.bx.' + st + cls, { ariaHidden: 'true' }, st === 'done' || st === 'late' ? svg('ck', TICK) : st === 'missed' ? svg('ck', CROSS) : st === 'sick' ? 'S' : st === 'out' ? '–' : null);
+const box = (st, cls = '') => h('span.bx.' + st + cls, { ariaHidden: 'true' }, st === 'done' || st === 'late' ? svg('ck', TICK) : st === 'missed' ? svg('ck', CROSS) : st === 'sick' ? 'S' : st === 'wait' ? 'S?' : st === 'out' ? '–' : null);
+const canVouch = (l) => l?.status === 'sick' && !l.vouched_by && l.p !== me && !mine()?.out_day && !pollOf(l.p, l.day);
+const vouch = (l, undo) => act({ action: 'vouch', person: l.p, day: l.day, undo }, undo ? 'Vouch taken back' : `You vouched for ${person(l.p).name}`);
+const vouchedBy = (l) => (l.vouched_by && l.vouched_by !== l.p ? `${called(person(l.vouched_by))} vouched for ${l.p === me ? 'you' : person(l.p).name}.` : '');
 const strip = (p) => {
   const days = allDays();
   return h('.strip', { role: 'img', ariaLabel: `${count(p)} done, ${p.missed.length} missed` }, days.map((d) => h('i.' + status(p, d))));
@@ -137,18 +140,21 @@ function daySheet(p, day) {
   const save = async (body, said) => { if (await act(body, said)) daySheet(person(p.id), day); };
   const needs = S.needsPoll.some((n) => n.person === p.id && n.day === day);
   const same = l?.status === 'sick' ? 'sick' : 'done';
-  const canSick = st !== 'sick' && (day >= plus(today, -1) || before || st === 'done');
+  const canSick = l?.status !== 'sick' && (day >= plus(today, -1) || before || st === 'done');
   sheet(
     h('.hd', null, h('h1', null, `Day ${dayNo(day)}`), h('span.tag.' + st, null, WORD[st])),
     h('p.dim', null, `${called(p)} · ${nice(day, true)}`),
     l?.photo && img(l.photo, `${p.name}'s workout photo`),
+    l?.status === 'sick' && h('p.line', null, vouchedBy(l) || (l.vouched_by ? 'Sick day.' : st === 'missed' ? 'Called in sick, but nobody vouched in time.' : own ? `Someone else has to vouch for you by the end of ${nice(plus(day, 1))}, or it counts as missed.` : 'Nobody has vouched for this sick day yet.')),
+    canVouch(l) && h('.row', null, h('button.main', { on: async () => { if (await vouch(l)) daySheet(person(p.id), day); } }, `Vouch for ${p.name}`)),
+    l?.vouched_by === me && l.p !== me && h('.row', null, h('button', { on: async () => { if (await vouch(l, true)) daySheet(person(p.id), day); } }, 'Take back your vouch')),
     own && l && h('.row', null,
       h('button', { on: async () => save({ action: 'log', day, status: same, photo: await pickPhoto() }, 'Photo added') }, l.photo ? 'Change photo' : 'Add photo'),
       l.photo && h('button', { on: () => save({ action: 'log', day, status: same, removePhoto: true }, 'Photo removed') }, 'Remove photo')),
     own && inRange(day) && day <= today && [
       h('.row', null,
         !['done', 'late'].includes(st) && h('button.main', { on: () => save({ action: 'log', day, status: 'done' }, 'Logged') }, past && !before ? 'I did it (saves as late)' : 'Log it'),
-        canSick && h('button', { on: () => save({ action: 'log', day, status: 'sick' }, 'Saved as a sick day') }, 'Sick day'),
+        canSick && h('button', { on: () => save({ action: 'log', day, status: 'sick' }, 'Now get someone to vouch for you') }, 'Sick day'),
         l && h('button', { on: () => save({ action: 'unlog', day }, 'Cleared') }, 'Clear this day')),
       past && !before && h('p.small.dim', { style: 'margin-top:12px' }, 'Changes to past days are visible to everyone. Logging late still means the group picks a punishment.')],
     needs && !mine()?.out_day && h('.row', null, h('button.main', { on: async () => { if (await startPoll(p.id, day)) $('sheet').close(); } }, 'Start a punishment poll')),
@@ -221,10 +227,10 @@ function logCard(p) {
     h('.log', null,
       past.map((d) => { const st = status(p, d); return h('button.tr', { on: () => daySheet(p, d), ariaLabel: `${nice(d, true)}: ${WORD[st]}` },
         h('b.dim', null, short(d)), h('span.cut' + (st === 'missed' ? '.red' : ''), null, WORD[st]), box(st)); }),
-      l ? h('button.tr.now' + (justDone ? '.flash' : ''), { on: () => daySheet(p, day) }, h('b', null, short(day)), h('span.cut', null, WORD[l.status]), box(l.status, '.big' + (justDone ? '.pop' : '')))
+      l ? h('button.tr.now' + (justDone ? '.flash' : ''), { on: () => daySheet(p, day) }, h('b', null, short(day)), h('span.cut', null, WORD[status(p, day)]), box(status(p, day), '.big' + (justDone ? '.pop' : '')))
         : h('.tr.now', null, h('b', null, short(day)), h('span.dim', null, 'Not logged yet'), h('button.bx.big.todo', { ariaLabel: 'Log today', on: () => logToday() }))),
     l ? h('.pad.after', null,
-        h('p', null, h('b', null, did ? `Logged ${clock(l.at)}.` : 'Sick day.'), h('span.dim', null, did ? (day < S.challenge.end ? ` ${plural(dayNo(S.challenge.end) - dayNo(day), 'day')} to go.` : ' That was the last one.') : ' Rest. Your streak is safe.')),
+        h('p', null, h('b', null, did ? `Logged ${clock(l.at)}.` : 'Sick day.'), h('span.dim', null, did ? (day < S.challenge.end ? ` ${plural(dayNo(S.challenge.end) - dayNo(day), 'day')} to go.` : ' That was the last one.') : l.vouched_by ? ` ${vouchedBy(l)} Your streak is safe.` : ` Someone else has to vouch for you by the end of tomorrow, or it counts as missed.`)),
         l.photo && img(l.photo, 'Your workout photo'),
         h('.row', null,
           did && h('button.grow', { on: () => withPhoto((photo) => act({ action: 'log', day, status: 'done', photo }, 'Photo added')) }, l.photo ? 'New photo' : 'Add photo'),
@@ -232,17 +238,18 @@ function logCard(p) {
       : pad(h('button.main.wide', { on: () => logToday() }, 'Log today'),
         h('.row', null,
           h('button.grow', { on: () => withPhoto((photo) => logToday({ photo })) }, 'Log with photo'),
-          h('button.grow', { on: () => act({ action: 'log', day, status: 'sick' }, 'Sick day logged') }, 'Sick day'))));
+          h('button.grow', { on: () => act({ action: 'log', day, status: 'sick' }, 'Now get someone to vouch for you') }, 'Sick day'))));
 }
 
 function today() {
   const p = mine(), day = p.today, y = plus(day, -1), live = inRange(day), last = dayNo(S.challenge.end);
-  const order = { open: 0, none: 0, done: 1, late: 1, sick: 2, out: 3 };
+  const order = { open: 0, none: 0, done: 1, late: 1, sick: 2, wait: 2, out: 3 };
   const group = S.people.map((q) => ({ q, st: q.out_day ? 'out' : inRange(q.today) ? status(q, q.today) : 'none', l: logOf(q.id, q.today) }))
     .sort((a, b) => order[a.st] - order[b.st] || (a.l && b.l ? (a.l.at < b.l.at ? 1 : -1) : 0));
   const did = group.filter((g) => g.st === 'done').length, inIt = group.filter((g) => g.st !== 'out').length;
   const owed = S.polls.find((x) => x.person === me && !x.served && x.options.some((o) => o.id === x.winner && o.kind === 'custom'));
   const wait = dayNo(day) - 1;
+  const asking = S.logs.filter((l) => canVouch(l) && l.day >= person(l.p).start_day && status(person(l.p), l.day) === 'wait');
   return [
     h('.top', null,
       h('div', null, h('p', null, nice(day, true)), h('h1', null, live ? `Day ${dayNo(day)} of ${last}` : wait < 0 ? (wait === -1 ? 'Starts tomorrow' : `Starts in ${-wait} days`) : 'January is done')),
@@ -255,12 +262,15 @@ function today() {
     !p.out_day && p.missed.includes(y) && card('Yesterday is blank', nice(y), pad(h('p.dim', null, 'You can still log it, but it counts as late and the group picks a punishment.'),
       h('button.wide', { on: () => daySheet(p, y) }, 'Log yesterday'))),
     owed && card('You owe the group', null, pad(h('p.line', null, owed.options.find((o) => o.id === owed.winner).text), h('button.wide', { on: () => go('polls') }, 'Go to polls'))),
+    asking.length > 0 && card('Vouch for them?', null, h('ul.list', null, asking.map((l) => h('li.row.pad', null,
+      h('span.grow', null, `${person(l.p).name} says they're sick`, h('small', null, `Day ${dayNo(l.day)}. Without a vouch, it counts as missed.`)),
+      h('button', { on: () => vouch(l) }, 'Vouch'))))),
     card('The group', live ? `${did} of ${inIt} in` : `${inIt} in`,
       h('.group', null, h('.th', null, h('span', null, 'Name'), h('span', null, 'Streak'), h('span', null, 'Done'), h('span', null, 'Missed'), h('span', null, 'Today')),
         group.map(({ q, st, l }) => h('button.tr', { on: () => personSheet(q), ariaLabel: `${called(q)}: ${WORD[st]}, ${q.streak} day streak, ${count(q)} done, ${q.missed.length} missed` },
           h('span.cut', null, called(q), q.today !== day && h('small', null, `${nice(q.today)} there`)),
           h('b', null, String(q.streak)), h('b', null, String(count(q))), h('b' + (q.missed.length ? '.red' : ''), null, String(q.missed.length)),
-          h('span.at', null, l && st !== 'sick' ? h('small', null, clock(l.at, q.tz)) : st === 'out' ? h('small', null, 'Out') : null, box(st)))))),
+          h('span.at', null, l && l.status !== 'sick' ? h('small', null, clock(l.at, q.tz)) : st === 'out' ? h('small', null, 'Out') : null, box(st)))))),
     S.activity.length > 0 && card('Changes to past days', null, h('ul.list.small.pad', null, S.activity.slice(0, 8).map((a) =>
       h('li', null, `${person(a.p)?.name} ${a.text.replace(/\d{4}-\d\d-\d\d/g, (d) => nice(d))}`)))),
     pad(hintLink(), h('button.link.small.dim', { on: () => { me = null; store.set('me', null); draw(); } }, `Not ${p.name}? Switch name`)),
@@ -326,8 +336,8 @@ function ago(at) {
 function feedItems() {
   const owes = (p, day) => { const x = pollOf(p, day), w = x?.options.find((o) => o.id === x.winner); return w?.text; };
   return [
-    ...S.logs.filter((l) => l.photo).map((l) => ({ key: `day:${l.p}:${l.day}`, p: l.p, at: l.at, tag: `${l.status === 'done' ? 'Day' : WORD[l.status] + ', day'} ${dayNo(l.day)}`, photo: l.photo, st: l.status })),
-    ...S.misses.map((m) => ({ key: `day:${m.p}:${m.day}`, p: m.p, at: m.at, st: 'missed', tag: `Missed day ${dayNo(m.day)}`, text: 'No reason given.', miss: m, owes: owes(m.p, m.day) })),
+    ...S.logs.filter((l) => (l.photo || l.status === 'sick') && status(person(l.p), l.day) !== 'missed').map((l) => ({ key: `day:${l.p}:${l.day}`, p: l.p, at: l.at, tag: `${{ done: 'Day', late: 'Late, day', sick: 'Sick, day' }[l.status]} ${dayNo(l.day)}`, photo: l.photo, st: l.status, sick: l.status === 'sick' && l, text: l.status === 'sick' ? vouchedBy(l) || (l.vouched_by ? '' : 'Needs someone to vouch for it.') : null })),
+    ...S.misses.map((m) => ({ key: `day:${m.p}:${m.day}`, p: m.p, at: m.at, st: 'missed', tag: `Missed day ${dayNo(m.day)}`, text: logOf(m.p, m.day)?.status === 'sick' ? 'Called in sick. Nobody vouched.' : 'No reason given.', sick: logOf(m.p, m.day), miss: m, owes: owes(m.p, m.day) })),
     ...S.posts.map((x) => ({ key: 'post:' + x.id, p: x.p, at: x.at, text: x.text, photo: x.photo, post: x.id })),
     ...S.polls.filter((x) => x.served).map((x) => ({ key: 'served:' + x.id, p: x.person, at: x.served, tag: 'Punishment done', text: x.options.find((o) => o.id === x.winner)?.text, photo: x.servedPhoto })),
   ].sort((a, b) => (a.at < b.at ? 1 : -1));
@@ -341,9 +351,10 @@ function feedCard(x) {
     h('.hd', null, h('h2', null, called(who)), h('span.tag' + (x.st ? '.' + x.st : ''), null, [x.tag, ago(x.at)].filter(Boolean).join(' · '))),
     x.text && h('p.pad.line', null, x.text),
     x.photo && img(x.photo, `Photo from ${who.name}`),
+    x.sick && canVouch(x.sick) && pad(h('button.wide', { on: () => vouch(x.sick) }, `Vouch for ${who.name}`)),
     x.miss && pad(poll ? h('button.wide', { on: () => go('polls') }, x.owes ? `Verdict: ${x.owes}` : 'Vote on what they owe')
       : can && S.needsPoll.some((n) => n.person === x.p && n.day === x.miss.day) && h('button.wide', { on: () => startPoll(x.p, x.miss.day) }, 'Start a punishment poll')),
-    h('.pad.react', null, [['respect', '💪', 'Respect'], ['weak', '🍅', 'Weak'], ['laugh', '😂', 'Laugh']].map(([kind, emoji, label]) => {
+    h('.pad.react', null, [['respect', '💪', 'Respect'], ['rat', '🐀', 'Ratbag'], ['sloth', '🦥', 'Sloth'], ['laugh', '😂', 'Laugh']].map(([kind, emoji, label]) => {
       const who = S.reactions.find((r) => r.item === x.key && r.kind === kind)?.who ?? [];
       return h('button.emoji', { ariaPressed: String(who.includes(me)), ariaLabel: `${label}, ${who.length}`, title: [label, who.map((id) => person(id)?.name).join(', ')].filter(Boolean).join(': '), on: () => act({ action: 'react', item: x.key, kind }) }, emoji, who.length > 0 && h('b', null, String(who.length)));
     }), h('button', { ariaExpanded: String(open), on: () => { replying = open ? null : x.key; draw(); document.querySelector(`[data-keep="re${x.key}"]`)?.focus(); } }, 'Reply')),

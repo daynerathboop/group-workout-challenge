@@ -4,6 +4,7 @@ A phone-friendly web app for a monthly group workout challenge. One tap logs the
 
 - **Deadlines:** Each day ends at midnight in the time zone on that person's phone.
 - **Sign-in:** People pick a name. There's no password, so only share the link with your group.
+- **Sick days:** Someone else has to vouch by the end of the next day, or the day counts as missed.
 - **Feed:** Workout photos, posts and missed days land here, and people can react or reply.
 - **Polls:** They run for 48 hours. The person being punished can't vote, and ties are settled at random.
 

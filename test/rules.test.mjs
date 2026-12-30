@@ -161,11 +161,11 @@ test('feed: reactions switch on and off, and only work on real things', async ()
   const a = await join('A', LA, PRE), b = await join('B', LA, PRE), now = '2027-01-02T20:00:00Z', item = `day:${a}:2027-01-01`;
   const react = (who, kind, i = item) => go(who, LA, now, { action: 'react', item: i, kind });
   await react(a, 'laugh'); await react(b, 'laugh');
-  let r = await react(b, 'weak');
+  let r = await react(b, 'rat');
   assert.deepEqual(r.reactions.find((x) => x.kind === 'laugh'), { item, kind: 'laugh', who: [a, b] }); assert.equal(r.reactions.length, 2);
   r = await react(b, 'laugh'); assert.deepEqual(r.reactions.find((x) => x.kind === 'laugh').who, [a]);
   await assert.rejects(react(b, 'love'), /Unknown reaction/);
-  for (const bad of [`day:${a}:2027-01-02`, `day:${a}:2026-12-31`, `day:999:2027-01-01`, 'post:1', 'served:1', 'day:1', `post:${a}:2027-01-01`, "x'; drop table people", null]) await assert.rejects(react(b, 'weak', bad), /gone from the feed/);
+  for (const bad of [`day:${a}:2027-01-02`, `day:${a}:2026-12-31`, `day:999:2027-01-01`, 'post:1', 'served:1', 'day:1', `post:${a}:2027-01-01`, "x'; drop table people", null]) await assert.rejects(react(b, 'rat', bad), /gone from the feed/);
 });
 test('feed: posts and replies, and only the author can delete them', async () => {
   const a = await join('A', LA, PRE), b = await join('B', LA, PRE);
@@ -184,4 +184,47 @@ test('the new tables are added to a database that already has people and check-i
   await db.query('drop table posts, reactions, replies'); await setup(db, null);
   const r = await go(a, LA, '2027-01-01T20:00:00Z');
   assert.equal(r.people.length, 1); assert.equal(r.logs[0].note, 'ran'); assert.deepEqual([r.posts, r.replies, r.reactions], [[], [], []]);
+});
+
+test('a sick day waits for a vouch until the end of the next day, then counts as missed', async () => {
+  const o = await join('Ore', LA, PRE), w = await join('Wen', LA, PRE), D = '2027-01-02';
+  await go(o, LA, '2027-01-01T20:00:00Z', log('2027-01-01'));
+  await go(o, LA, '2027-01-02T20:00:00Z', log(D, 'sick'));
+  // 23:59:59 on Jan 3 in Oregon: still waiting
+  let r = await go(o, LA, '2027-01-04T07:59:59Z');
+  assert.deepEqual(P(r, o).missed, []); assert.equal(P(r, o).streak, 1);
+  await assert.rejects(go(w, LA, '2027-01-04T07:59:59Z', { action: 'startPoll', person: o, day: D }), /doesn't need a poll/);
+  r = await go(o, LA, '2027-01-04T08:00:00Z');
+  assert.deepEqual(P(r, o).missed, [D, '2027-01-03']);
+  assert.equal(r.misses.find((m) => m.p === o && m.day === D).at.toISOString(), '2027-01-04T08:00:00.000Z');
+  assert.ok(r.needsPoll.some((n) => n.person === o && n.day === D && n.status === 'missed'));
+  // A late vouch still saves it, as long as no poll has started
+  r = await go(w, LA, '2027-01-04T09:00:00Z', { action: 'vouch', person: o, day: D });
+  assert.deepEqual(P(r, o).missed, ['2027-01-03']); assert.equal(r.logs.find((l) => l.p === o && l.day === D).vouched_by, w);
+});
+test('vouching: not for yourself, once, undone only by the same person, and not once a poll is on', async () => {
+  const o = await join('Ore', LA, PRE), w = await join('Wen', LA, PRE), x = await join('Xan', LA, PRE), D = '2027-01-02', T = '2027-01-02T20:00:00Z';
+  const v = (who, now = T, more = {}) => go(who, LA, now, { action: 'vouch', person: o, day: D, ...more });
+  await go(o, LA, T, log(D));
+  await assert.rejects(v(w), /isn't a sick day/);
+  await go(o, LA, T, log(D, 'sick'));
+  await assert.rejects(v(o), /Someone else/);
+  await v(w);
+  await assert.rejects(v(x), /already vouched/); await assert.rejects(v(x, T, { undo: true }), /didn't vouch/);
+  // Adding a photo keeps the vouch; switching away and back drops it
+  const by = (r) => r.logs.find((l) => l.p === o && l.day === D).vouched_by;
+  assert.equal(by(await go(o, LA, T, log(D, 'sick', { note: 'flu' }))), w);
+  await go(o, LA, T, log(D)); assert.equal(by(await go(o, LA, T, log(D, 'sick'))), null);
+  await v(w); assert.equal(by(await v(w, T, { undo: true })), null);
+  const L = '2027-01-04T20:00:00Z';
+  await go(x, LA, L, { action: 'startPoll', person: o, day: D });
+  await assert.rejects(v(w, L), /already has a poll/);
+});
+test('vouch column is added to a database that already has logs, and imported sick days stand', async () => {
+  await db.query('alter table logs drop column vouched_by');
+  const o = await db.query("insert into people(name,name_key,tz,start_day,joined_at) values('Ore','ore',$1,'2027-01-01',now()) returning id", [LA]);
+  await db.query("insert into logs(person_id,day,status,logged_at) values($1,'2027-01-01','done',now())", [o.rows[0].id]);
+  await setup(db, { key: 'k', people: [{ name: 'Imp', tz: LA, days: { '2027-01-01': 'sick' } }] });
+  const r = await go(null, LA, '2027-01-05T20:00:00Z');
+  assert.equal(st(r, o.rows[0].id, '2027-01-01'), 'done'); assert.ok(!r.people.find((p) => p.name === 'Imp').missed.includes('2027-01-01'));
 });
