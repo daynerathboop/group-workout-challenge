@@ -145,6 +145,7 @@ const startPoll = async (id, day) => {
 
 function join() {
   const input = h('input', { maxLength: 30, placeholder: 'Your name', autocomplete: 'given-name', 'aria-label': 'Your name' });
+  input.dataset.keep = 'name';
   const enter = (name) => act({ action: 'join', name }, `Hi ${name}`);
   return [
     h('h1', null, S.challenge.name),
@@ -152,6 +153,7 @@ function join() {
     h('form', { submit: () => enter(input.value.trim()), style: 'margin-top:22px' },
       h('h2', null, "What's your name?"), input,
       h('.row', { style: 'margin-top:10px' }, h('button.main.grow', { type: 'submit' }, 'Join'))),
+    hint(),
     S.people.length > 0 && [h('h2', null, 'Already on the list? Tap your name'),
       h('.row', null, S.people.map((p) => h('button', { on: () => enter(p.name) }, p.name)))],
   ];
@@ -192,19 +194,55 @@ function today() {
       h('span.streak', null, plural(q.streak, 'day')))))),
     S.activity.length > 0 && [h('h2', null, 'Changes to past days'), h('ul.list.small', null, S.activity.slice(0, 8).map((a) =>
       h('li', { style: 'padding:8px 0' }, `${person(a.p)?.name} ${a.text.replace(/\d{4}-\d\d-\d\d/g, (d) => nice(d))}`)))],
+    h('div', null, hintLink()),
     h('button.link.small.dim', { on: () => { me = null; store.set('me', null); draw(); } }, `Not ${p.name}? Switch name`),
   ];
 }
 
-function hint() {
-  if (matchMedia('(display-mode: standalone)').matches || navigator.standalone || store.get('hint')) return null;
-  const ios = /iPhone|iPad/.test(navigator.userAgent);
-  return h('.note', null,
-    h('p', null, h('b', null, 'Put this on your home screen. '), ios
-      ? 'Tap the Share button, then "Add to Home Screen". Open it from there and tap your name once more.'
-      : 'Open your browser menu and tap "Add to Home screen".'),
-    h('button', { on: () => { store.set('hint', '1'); draw(); } }, 'Got it'));
+// Home-screen install. Android browsers can offer a one-tap install and say if it's already there.
+// iPhones can do neither, so they get steps and a dismiss button.
+const UA = navigator.userAgent;
+const device = /Android/.test(UA) ? 'android' : /iPhone|iPad|iPod/.test(UA) || (/Macintosh/.test(UA) && navigator.maxTouchPoints > 1) ? 'ios' : null;
+const inApp = /FBAN|FBAV|FB_IAB|Instagram|WhatsApp|Line\/|; wv\)/.test(UA) || (device === 'ios' && !/Safari\//.test(UA));
+let installed = matchMedia('(display-mode: standalone)').matches || navigator.standalone === true, prompter = null;
+const redraw = () => { if (S) draw(); };
+addEventListener('beforeinstallprompt', (e) => { if (!device) return; e.preventDefault(); prompter = e; redraw(); });
+addEventListener('appinstalled', () => { installed = true; prompter = null; redraw(); toast('Added. Open it from your home screen next time.'); });
+if (!installed) navigator.getInstalledRelatedApps?.().then((apps) => { if (apps.length) { installed = true; redraw(); } }).catch(() => {});
+
+function shareIcon() {
+  const make = (tag, props) => { const el = document.createElementNS('http://www.w3.org/2000/svg', tag); for (const k in props) el.setAttribute(k, props[k]); return el; };
+  const svg = make('svg', { viewBox: '0 0 24 24', class: 'share', 'aria-hidden': 'true' });
+  svg.append(make('path', { d: 'M12 15V3M8 6.5 12 2.5l4 4M8 10H5v11h14V10h-3' }));
+  return svg;
 }
+function installSteps() {
+  const b = (t) => h('b', null, t);
+  if (inApp) return [['Open the menu in this window and choose ', b(device === 'ios' ? 'Open in Safari' : 'Open in browser'), '.'], ['Follow the steps you see there.']];
+  if (device === 'ios') return [
+    ['Tap ', b('Share'), ' ', shareIcon(), /CriOS|FxiOS|EdgiOS/.test(UA) ? ' in the address bar or menu.' : ". Don't see it? Tap ••• first."],
+    ['Tap ', b('Add to Home Screen'), '. You may need to scroll or tap ', b('View More'), '.'],
+    ['Tap ', b('Add'), ', then open the app from your home screen and tap your name.']];
+  return [
+    /SamsungBrowser/.test(UA) ? ['Tap the install icon in the address bar, or open the browser menu.'] : ['Tap ', b('⋮'), ' next to the address bar.'],
+    ['Tap ', b('Install app'), ' or ', b('Add to Home screen'), '.'],
+    ['Confirm, then open the app from your home screen.']];
+}
+function hint() {
+  if (!device || installed || store.get('install') === 'hide') return null;
+  const hide = h('button', { on: () => { store.set('install', 'hide'); draw(); } }, prompter ? 'Not now' : 'Got it');
+  return h('section.note.install', { ariaLabel: 'Install the app' },
+    h('p', null, h('b', null, 'Add this to your home screen')),
+    prompter ? h('p', null, 'It opens like any other app, with no app store.') : h('ol', null, installSteps().map((s) => h('li', null, s))),
+    h('.row', null, prompter && h('button.main', { on: async () => {
+      const e = prompter;
+      prompter = null; // a prompt works once; after that, fall back to the steps
+      await e.prompt();
+      if ((await e.userChoice).outcome !== 'accepted') redraw();
+    } }, 'Install'), hide));
+}
+const hintLink = () => device && !installed && store.get('install') === 'hide'
+  && h('button.link.small.dim', { on: () => { store.set('install', null); go('today'); } }, 'How to add this to your home screen');
 
 function month() {
   const days = [];
