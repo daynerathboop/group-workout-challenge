@@ -5,6 +5,12 @@ const store = {
 };
 const NAME = 'Ratbags Workout Challenge';
 const WORD = { done: 'Done', late: 'Late', sick: 'Sick day', wait: 'Sick, needs a vouch', missed: 'Missed', open: 'Still to go', none: 'Nothing logged', out: 'Out' };
+// The month's workout. People do either one.
+const REPS = '20 reps each. Single-leg moves: 10 each side.';
+const WORKOUTS = [
+  { name: 'Main', moves: ['Lateral lunge to knee lift', 'Shrimp squat', 'Push-ups', 'Shoulder CARs', 'Bear plank taps', "World's greatest stretch", ['Horse stance', '30 sec hold'], 'Downdog walkouts'] },
+  { name: 'Mobility', moves: ['Horse stance', 'Downdog walkouts', "World's greatest stretch", 'Scorpion shoulder stretch', '90/90 hip switch', 'Half-kneeling hip flexor stretch'] },
+];
 let S = null, me = Number(store.get('me')) || null, tab = 'today', busy = false;
 let justDone = false, replying = null, shown = 30;
 
@@ -165,7 +171,7 @@ function sheet(...kids) {
   const s = $('sheet');
   document.body.append($('toast'));
   s.replaceChildren(...kids.flat().filter(Boolean), h('.row', null, h('button.grow', { on: () => s.close() }, 'Close')));
-  if (!s.open) s.showModal();
+  if (!s.open) { s.showModal(); s.scrollTop = 0; } // focus lands on Close, which can scroll a long sheet down
 }
 $('sheet').addEventListener('click', (e) => { if (e.target === $('sheet')) $('sheet').close(); });
 $('sheet').addEventListener('close', () => document.body.append($('toast')));
@@ -281,6 +287,13 @@ function logCard(p) {
           h('button.grow', { on: async () => { if ((await newDay()) !== null && inRange(mine().today)) act({ action: 'log', day: mine().today, status: 'sick' }, 'Now get someone to vouch for you'); } }, 'Sick day'))));
 }
 
+function workoutSheet(w) {
+  sheet(h('.hd', null, h('h1', null, w.name), h('span.tag', null, `${w.moves.length} moves`)), h('p.dim', null, REPS),
+    h('ul.list.moves', null, w.moves.map((m) => { const [name, note] = [m].flat(); return h('li', null, name, note && h('span.dim', null, note)); })));
+}
+const workoutCard = () => card('January workout', 'Pick either one', pad(h('.row.picks', null, WORKOUTS.map((w) =>
+  h('button.grow', { on: () => workoutSheet(w) }, w.name, h('small', null, `${w.moves.length} moves`))))));
+
 // Made once and reused, so a redraw never reloads or flickers them.
 const LIGHTS = ['off', 'on'].map((x) => h('img', { src: `/hero-${x}.webp`, alt: '' }));
 function today() {
@@ -304,6 +317,7 @@ function today() {
       : live ? logCard(p)
       : card(wait < 0 ? "You're in" : 'Your January', wait < 0 ? null : `${count(p)} of ${last}`, pad(wait < 0
           ? h('p.dim', null, `Day 1 is ${nice(S.challenge.start, true)}. It opens at midnight, your time.`) : strip(p))),
+    wait < last && workoutCard(),
     !p.out_day && p.missed.includes(y) && card('Yesterday is blank', nice(y), pad(h('p.dim', null, 'You can still log it, but it counts as late and the group picks a punishment.'),
       h('button.wide', { on: () => daySheet(p, y) }, 'Log yesterday'))),
     owed && card('You owe the group', null, pad(h('p.line', null, owed.options.find((o) => o.id === owed.winner).text), h('button.wide', { on: () => go('polls') }, 'Go to polls'))),

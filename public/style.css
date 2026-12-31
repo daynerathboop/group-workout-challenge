@@ -109,3 +109,5 @@ dialog::backdrop{background:#000a}dialog .hd{padding:0 0 4px}dialog>img{width:10
 @media(max-width:359px){.group .th,.group .tr{grid-template-columns:minmax(0,1fr) 36px 34px 40px 84px}}
 @media(prefers-reduced-motion:reduce){*{transition:none!important;animation:none!important}}
 li .grow{overflow-wrap:anywhere}
+.picks{margin-top:0}.picks small{display:block;margin-top:3px;font-weight:500;color:var(--dim)}
+.moves li{display:flex;justify-content:space-between;gap:12px;padding:11px 0;font-size:17px}
